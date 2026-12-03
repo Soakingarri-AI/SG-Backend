@@ -56,7 +56,7 @@ data/
   manufacturing/                     Factorizer reference JSON
 docs/
   deploy/         ec2-t3small.md (current prod runbook), ec2.md, vercel.md,
-                  github-pages.md
+                  github-pages.md, claude-code-cloud.md (claude.ai/code setup)
   ask-phase1-tasks.md               Ask backend tracker + deferred follow-ups
 infra/            bedrock_kb/setup_kb.py builds the live Ask Knowledge Base;
                   terraform/ + ecs/ are sketches of the target topology (not live)
@@ -102,6 +102,14 @@ cd apps/rag_collector
 .venv/Scripts/python.exe dork_sheet_collector.py --dry-run --once --max-queries 2
 .venv/Scripts/python.exe -m pip install -r requirements.txt   # use -m pip; pip.exe launcher fails
 ```
+
+**In a Claude Code cloud session** there is no Docker. Run
+`bash scripts/cloud-bootstrap.sh` once per session: it starts the VM's own
+Postgres (pgvector) and Redis, installs `apps/api` in editable mode and
+migrates, after which `python -m pytest tests -q` and `ruff` work from
+`apps/api`. AWS comes from the environment's `AWS_ACCESS_KEY_ID` /
+`AWS_SECRET_ACCESS_KEY` (user `soakingarri-cloud-agent`), **not** from
+`AWS_PROFILE`. Setup: `docs/deploy/claude-code-cloud.md`.
 
 ## Architecture conventions
 
