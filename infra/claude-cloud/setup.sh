@@ -30,12 +30,14 @@ apt-get install -y -qq --no-install-recommends \
     jq
 
 echo "==> pgvector"
-if ! apt-get install -y -qq --no-install-recommends postgresql-16-pgvector; then
-    # Not every mirror carries the package; build the extension instead (~1 min).
-    git clone --depth 1 --branch v0.8.0 https://github.com/pgvector/pgvector.git /tmp/pgvector
-    make -C /tmp/pgvector -s
-    make -C /tmp/pgvector -s install
+# Built from source: Ubuntu's postgresql-16-pgvector is 0.6.0, which has no
+# halfvec type. Prod's pgvector/pgvector:pg16 image is newer, so match it here.
+if git clone --depth 1 --branch v0.8.0 https://github.com/pgvector/pgvector.git /tmp/pgvector \
+    && make -C /tmp/pgvector -s && make -C /tmp/pgvector -s install; then
     rm -rf /tmp/pgvector
+else
+    rm -rf /tmp/pgvector
+    apt-get install -y -qq --no-install-recommends postgresql-16-pgvector
 fi
 
 echo "==> AWS CLI v2 (v1 has no s3vectors commands)"
@@ -56,7 +58,8 @@ su - postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname='soakingar
     | grep -q 1 || su - postgres -c "createdb -O soakingarri soakingarri"
 su - postgres -c "psql -d soakingarri -c 'CREATE EXTENSION IF NOT EXISTS vector'"
 
-echo "==> pip baseline"
-python3 -m pip install --break-system-packages --quiet --upgrade pip setuptools wheel
+# No pip baseline step on purpose: upgrading Debian's pip/setuptools/wheel
+# fails with "Cannot uninstall wheel ... RECORD file not found", and nothing
+# needs it — `pip install -e` builds in an isolated env with its own setuptools.
 
 echo "==> setup complete"
