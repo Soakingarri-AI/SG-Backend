@@ -139,7 +139,7 @@ but not its running daemons.
 ## 7. What cloud sessions cannot do (yet)
 
 - **No SSH to the EC2 boxes.** Sandbox egress is an HTTPS proxy with a domain
-  allowlist, so `ssh ubuntu@100.56.168.158` (port 22) does not work. Deploys
+  allowlist, so `ssh ec2-user@100.56.168.158` (port 22) does not work. Deploys
   stay on the laptop until SSM Session Manager is wired up, which needs
   `ssm:StartSession` on this user, `AmazonSSMManagedInstanceCore` on the
   instance roles, **and** the SSM actions added to the
