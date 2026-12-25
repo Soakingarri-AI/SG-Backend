@@ -59,7 +59,9 @@ class Settings(BaseSettings):
     EMAIL_TIMEOUT_SECONDS: int = 15
     # Base URL of the user-facing app; verification and reset links are built
     # from it, so it must match wherever the frontend is actually served.
-    FRONTEND_URL: str = "https://soakingarri-frontend.vercel.app"
+    FRONTEND_URL: str = "https://soakingarri-frontend.vercel.app" 
+
+    GOOGLE_CLIENT_ID: str = ""
 
     # --- CORS ---
     # ``NoDecode`` stops pydantic-settings from JSON-decoding the env value so the

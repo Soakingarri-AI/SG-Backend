@@ -21,19 +21,32 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        "chat_messages",
-        sa.Column("user_id", PgUUID(as_uuid=True), nullable=True),
-    )
-    op.create_foreign_key(
-        "fk_chat_messages_user_id_users",
-        "chat_messages",
-        "users",
-        ["user_id"],
-        ["id"],
-        ondelete="CASCADE",
-    )
-    op.create_index("ix_chat_messages_user_id", "chat_messages", ["user_id"])
+    bind = op.get_bind()
+    insp = sa.inspect(bind)
+
+    # Fresh databases already get this column from 0001_initial; only add it
+    # on databases created before the column existed.
+    columns = {c["name"] for c in insp.get_columns("chat_messages")}
+    if "user_id" not in columns:
+        op.add_column(
+            "chat_messages",
+            sa.Column("user_id", PgUUID(as_uuid=True), nullable=True),
+        )
+
+    fks = insp.get_foreign_keys("chat_messages")
+    if not any(fk["constrained_columns"] == ["user_id"] for fk in fks):
+        op.create_foreign_key(
+            "fk_chat_messages_user_id_users",
+            "chat_messages",
+            "users",
+            ["user_id"],
+            ["id"],
+            ondelete="CASCADE",
+        )
+
+    indexes = insp.get_indexes("chat_messages")
+    if not any(ix["column_names"] == ["user_id"] for ix in indexes):
+        op.create_index("ix_chat_messages_user_id", "chat_messages", ["user_id"])
 
     # Backfill owners for existing rows from their parent session.
     op.execute(
@@ -44,7 +57,6 @@ def upgrade() -> None:
         WHERE m.session_id = s.id AND m.user_id IS NULL
         """
     )
-
 
 def downgrade() -> None:
     op.drop_index("ix_chat_messages_user_id", table_name="chat_messages")

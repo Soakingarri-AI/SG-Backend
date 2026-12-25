@@ -8,7 +8,8 @@ Endpoints stay thin: rules live in ``app.services.auth_service``, token
 revocation in ``app.core.token_service``, and mail in
 ``app.services.email_service``.
 """
-from __future__ import annotations
+from __future__ import annotations 
+from datetime import datetime, timezone
 
 from fastapi import (
     APIRouter,
@@ -22,14 +23,19 @@ from fastapi import (
 )
 from jose import JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
-
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from starlette.concurrency import run_in_threadpool
+from google.oauth2 import id_token as google_id_token
+from google.auth.transport import requests as google_requests
 from app.core import token_service
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.rate_limit import rate_limited
-from app.core.security import create_access_token, create_refresh_token, decode_token
 from app.deps import get_current_user
-from app.models.user import User
+from app.models.user import User 
+import secrets 
+from app.core.security import create_access_token, create_refresh_token, decode_token, hash_password
 from app.schemas.auth import (
     AuthSession,
     EmailVerificationConfirm,
@@ -174,12 +180,71 @@ async def login(
     `401` for bad credentials. `403` when the address is not yet confirmed —
     that response carries `X-Auth-Error-Code: email_not_verified`, so a client
     can route to a "check your inbox" screen without parsing the message.
-    """
+    """ 
     user = await auth_service.authenticate(
         db, email=payload.email, password=payload.password
     )
-    return _start_session(response, user)
+    return _start_session(response, user) 
 
+class GoogleLoginRequest(BaseModel):
+    credential: str
+
+@router.post(
+    "/google",
+    response_model=AuthSession,
+    dependencies=[Depends(rate_limited(10))],
+    summary="Sign in or sign up with Google",
+)
+async def google_login(
+    payload: GoogleLoginRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> AuthSession:
+    """Verify a Google ID token, create the account on first use, and sign in."""
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Google sign-in is not configured")
+    try:
+        info = await run_in_threadpool(
+            google_id_token.verify_oauth2_token,
+            payload.credential,
+            google_requests.Request(),
+            settings.GOOGLE_CLIENT_ID,
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid Google token") from exc
+
+    if not info.get("email_verified"):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Google email is not verified")
+
+    email = info["email"].lower()
+    result = await db.execute(select(User).where(func.lower(User.email) == email))
+    user = result.scalar_one_or_none()
+
+    now = datetime.now(timezone.utc)
+
+    if user is None:
+        user = User(
+            email=email,
+            full_name=info.get("name") or "",
+            is_active=True,
+            is_verified=True,
+            verified_at=now,
+            hashed_password=hash_password(secrets.token_urlsafe(32)),
+        )
+        db.add(user)
+    else:
+        if not user.is_active:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Account is disabled")
+        if not user.is_verified:
+            # Google proves ownership of the address, so confirm it and lock out
+            # any password set by whoever registered it unverified.
+            user.is_verified = True
+            user.verified_at = now
+            user.hashed_password = hash_password(secrets.token_urlsafe(32))
+
+    await db.commit()
+    await db.refresh(user)
+    return _start_session(response, user)
 
 @router.post("/refresh", response_model=TokenPair, summary="Rotate the token pair")
 async def refresh(
